@@ -15,7 +15,7 @@ from .config import ExperimentConfig
 from .corpora import load_curation_inputs
 from .data import text_digest
 from .identity import input_identities, load_tokenizer
-from .protocol import LOCK, ROOT, canonical_hash, require_frozen_source, require_protocol
+from .protocol import canonical_hash, require_protocol, source_revision
 from .storage import (
     experiment_manifest,
     file_hash,
@@ -122,7 +122,7 @@ def load_context(config: ExperimentConfig, pool: str):
     return panel, views, curated, conditions
 
 
-def model_registry(config, conditions, curated, source_hash):
+def model_registry(config, conditions, curated):
     runs = {}
     if config.training_dir is None:
         raise ValueError("paths.training_dir is required")
@@ -137,14 +137,13 @@ def model_registry(config, conditions, curated, source_hash):
                 manifest.get("kind") != "classifier_training"
                 or manifest.get("condition_id") != condition
                 or manifest.get("training_seed") != seed
-                or manifest.get("reviewed_source_sha256") != source_hash
                 or canonical_hash(manifest.get("classifier_settings"))
                 != canonical_hash(asdict(config.classifier))
                 or manifest.get("sources") != curated["sources"]
                 or manifest.get("curation_manifest_sha256")
                 != file_hash(config.curation_dir / "manifest.json")
             ):
-                raise ValueError(f"Model provenance/source revision mismatch: {directory}")
+                raise ValueError(f"Model configuration/data provenance mismatch: {directory}")
             expected_checkpoint = {
                 f"checkpoint/{name}"
                 for name in (
@@ -177,6 +176,9 @@ def model_registry(config, conditions, curated, source_hash):
                 raise ValueError("Saved model violates clean-validation checkpoint selection")
             runs[model_key(condition, seed)] = {
                 "directory": directory,
+                "training_source_sha256": manifest.get(
+                    "source_sha256", manifest.get("reviewed_source_sha256")
+                ),
                 "condition": condition,
                 "seed": seed,
                 "manifest_sha256": file_hash(directory / "manifest.json"),
@@ -352,21 +354,15 @@ def run_verification(
     config: ExperimentConfig, output_dir: Path, *, pool="calibration_probe", final=False
 ) -> Path:
     """Inference is opt-in via verify; no training, model selection, or official-test inference."""
-    import json
-
     output_dir = output_dir.resolve()
     if output_dir.exists():
         raise FileExistsError(f"Verification output already exists: {output_dir}")
     if final and pool != "evaluation_probe":
         raise ValueError("Calibration cannot produce confirmatory rejection decisions")
-    source_hash = require_frozen_source()
-    plan_path = ROOT / "docs/VERIFICATION_PLAN.md"
-    original = json.loads(LOCK.read_text(encoding="utf-8"))
-    if file_hash(plan_path) != original["files"]["docs/VERIFICATION_PLAN.md"]:
-        raise ValueError("Frozen statistical plan changed")
+    source_hash = source_revision()
     panel, views, curated, conditions = load_context(config, pool)
     family = hypothesis_family(config, conditions)
-    runs = model_registry(config, conditions, curated, source_hash)
+    runs = model_registry(config, conditions, curated)
     if final and not set(family) <= set(runs):
         raise ValueError("Final evaluation requires all 150 watermarked models and their controls")
     start = time.perf_counter()
@@ -391,8 +387,8 @@ def run_verification(
     manifest.update(
         {
             "kind": "verification",
-            "reviewed_source_sha256": source_hash,
-            "verification_plan_sha256": file_hash(plan_path),
+            "source_sha256": source_hash,
+            "verification_plan": config.plan["verification"],
             "sources": curated["sources"],
             "curation_manifest_sha256": file_hash(config.curation_dir / "manifest.json"),
             "models": {

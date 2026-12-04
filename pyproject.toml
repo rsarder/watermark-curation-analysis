@@ -21,8 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 curation = ["sentence-transformers>=4.1,<6", "torch>=2.6,<3"]
 training = ["torch>=2.6,<3"]
-dev = ["ruff>=0.9,<1"]
-notebooks = ["jupyterlab>=4,<5", "ipykernel>=6,<8"]
+figures = ["matplotlib>=3.10,<4", "Pillow>=11,<13"]
 
 [project.scripts]
 watermark-data = "watermark_robustness.cli:main"

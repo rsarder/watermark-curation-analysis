@@ -21,7 +21,7 @@ curation_dir = "../data/curated/tokenized-v2/smoke"
 metrics_dir = "../artifacts/metrics/tokenized-v2/smoke"
 training_dir = "../artifacts/models/tokenized-v2/smoke"
 
-# The watermark command uses this section; later stages remain planned.
+# Paired watermarks and the subsequent curation stages use these settings.
 [plan.watermark]
 injection_rate = 0.01
 share_source_record_ids = true
@@ -69,6 +69,7 @@ max_validation_records = 64
 alpha = 0.05
 report_p_values = true
 plan_version = "paired-sign-v1"
+# Historical metadata label for saved-artifact compatibility; see README for the plan.
 plan_file = "docs/VERIFICATION_PLAN.md"
 correction = "holm"
 family_size = 150

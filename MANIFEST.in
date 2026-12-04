@@ -1,6 +1,14 @@
 include README.md
 include constraints-gpu.txt
 recursive-include configs *.toml
-recursive-include docs *.md
-recursive-include tests *.py
-recursive-include protocols *.json
+prune tests
+prune docs
+prune protocols
+prune notebooks
+prune reports
+prune data
+prune artifacts
+prune paper
+exclude src/__init__.py src/data.py src/watermark.py
+include paper/plot_figures.py
+include paper/figures/plotting-requirements.txt

@@ -14,8 +14,8 @@ from .data import load_ag_news
 from .embeddings import prepare_embeddings
 from .identity import load_tokenizer
 from .metrics import prepare_removal_metrics
-from .protocol import freeze_source
-from .storage import read_manifest, read_prepared, write_prepared
+from .protocol import canonical_hash, require_protocol
+from .storage import file_hash, read_manifest, read_prepared, write_prepared
 from .training import train_classifier
 from .verification import run_verification
 from .watermark import prepare_watermarks
@@ -49,8 +49,10 @@ def main(argv: list[str] | None = None) -> int:
     train.add_argument("--seed", type=int)
     train.add_argument("--output-dir", type=Path)
     train.add_argument("--resume", action="store_true", help="Resume this run's last atomic state")
-    freeze = commands.add_parser("freeze-source", help="Append a reviewed source/config revision")
-    freeze.add_argument("--revision", help="New immutable implementation revision name")
+    study = commands.add_parser("train-study", help="Train the reported 57 models sequentially")
+    study.add_argument("--config", type=Path, required=True)
+    study.add_argument("--dry-run", action="store_true", help="List jobs without training")
+    study.add_argument("--resume", action="store_true", help="Resume unfinished jobs")
     verify = commands.add_parser(
         "verify", help="Verify saved models using the frozen paired-sign plan"
     )
@@ -68,10 +70,75 @@ def main(argv: list[str] | None = None) -> int:
     audit.add_argument("--config", type=Path, required=True)
     inspect = commands.add_parser("inspect", help="Validate and summarize saved partitions")
     inspect.add_argument("directory", type=Path)
+    final = commands.add_parser(
+        "evaluate-final", help="Evaluate the complete reported 57-model study"
+    )
+    final.add_argument("--config", type=Path, required=True)
+    final.add_argument("--output-dir", type=Path, required=True)
+    final.add_argument(
+        "--resume", action="store_true", help="Resume the exact registered final look"
+    )
     args = parser.parse_args(argv)
     try:
-        if args.command == "freeze-source":
-            print(json.dumps({"archive": str(freeze_source(args.revision))}))
+        if args.command == "evaluate-final":
+            from .final_evaluation import run_final_evaluation
+
+            output = run_final_evaluation(
+                load_config(args.config), args.output_dir, resume=args.resume
+            )
+            print(
+                json.dumps(
+                    {"output_dir": str(output), "data": read_manifest(output)["data"]}, indent=2
+                )
+            )
+        elif args.command == "train-study":
+            from dataclasses import asdict
+
+            from .final_evaluation import study_model_keys
+
+            config = load_config(args.config)
+            if config.training_dir is None:
+                raise ValueError("train-study requires paths.training_dir")
+            if tuple(config.classifier.training_seeds) != (42, 43, 44):
+                raise ValueError("train-study requires training seeds 42, 43, and 44")
+            for key in study_model_keys():
+                condition, seed_text = key.rsplit("/seed_", 1)
+                seed = int(seed_text)
+                directory = config.training_dir / condition / f"seed_{seed}"
+                if args.dry_run:
+                    print(
+                        json.dumps(
+                            {"condition": condition, "seed": seed, "output_dir": str(directory)}
+                        )
+                    )
+                    continue
+                if directory.exists():
+                    manifest = read_manifest(directory)
+                    require_protocol(manifest, config)
+                    if (
+                        manifest.get("condition_id") != condition
+                        or manifest.get("training_seed") != seed
+                        or canonical_hash(manifest.get("classifier_settings"))
+                        != canonical_hash(asdict(config.classifier))
+                        or not manifest.get("data", {}).get("checkpoint_reload_verified")
+                        or manifest.get("kind") != "classifier_training"
+                        or manifest.get("data", {}).get("smoke_run", True)
+                        or not manifest.get("data", {}).get("classifier_head_updated")
+                        or manifest.get("curation_manifest_sha256")
+                        != file_hash(config.curation_dir / "manifest.json")
+                        or not {
+                            "checkpoint/config.json",
+                            "checkpoint/model.safetensors",
+                            "checkpoint/tokenizer.json",
+                            "checkpoint/tokenizer_config.json",
+                        }
+                        <= set(manifest["files"])
+                    ):
+                        raise ValueError(f"Completed run is incompatible: {directory}")
+                    print(json.dumps({"status": "already_complete", "model": key}), flush=True)
+                    continue
+                work = directory.parent / f".{directory.name}.in-progress"
+                train_classifier(config, condition, seed, resume=args.resume and work.exists())
         elif args.command == "verify":
             output = run_verification(
                 load_config(args.config), args.output_dir, pool=args.pool, final=args.final

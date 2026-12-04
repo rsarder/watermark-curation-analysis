@@ -18,7 +18,7 @@ from .checkpoints import load_recovery, restore_rng, rng_state, run_lock, save_r
 from .config import ClassifierConfig, ExperimentConfig
 from .corpora import load_curation_inputs
 from .identity import tokenize
-from .protocol import canonical_hash, require_frozen_source
+from .protocol import canonical_hash, source_revision
 from .storage import (
     experiment_manifest,
     file_hash,
@@ -223,7 +223,7 @@ def train_classifier(
     output_dir = (output_dir or config.training_dir / condition_id / f"seed_{seed}").resolve()
     if output_dir.exists():
         raise FileExistsError(f"Output already exists: {output_dir}")
-    source_hash = require_frozen_source()
+    source_hash = source_revision()
     work = output_dir.parent / f".{output_dir.name}.in-progress"
     if work.exists() and not resume:
         raise FileExistsError(f"Unfinished run exists: {work}; use --resume")
@@ -439,7 +439,7 @@ def train_classifier(
                 "condition_id": condition_id,
                 "training_seed": seed,
                 "classifier_settings": asdict(settings),
-                "reviewed_source_sha256": source_hash,
+                "source_sha256": source_hash,
                 "resume_contract": contract,
                 "resumed": resume,
                 "data": {

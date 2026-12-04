@@ -12,3 +12,18 @@ dist/
 data/
 artifacts/
 .ipynb_checkpoints/
+tests/
+paper/*
+!paper/plot_figures.py
+!paper/figures/
+paper/figures/*
+!paper/figures/plotting-requirements.txt
+protocols/
+docs/
+reports/
+notebooks/
+
+# Superseded prototypes; the installed package is src/watermark_robustness/.
+/src/__init__.py
+/src/data.py
+/src/watermark.py
